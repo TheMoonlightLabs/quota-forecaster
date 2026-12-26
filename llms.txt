@@ -1,0 +1,7 @@
+# Quota Forecaster
+
+> Zero-signup interactive LLM token burn, rate-limit, and quota exhaustion forecaster for AI engineers.
+
+## Key Links
+- Live App: https://themoonlightlabs.github.io/quota-forecaster/
+- GitHub Repository: https://github.com/TheMoonlightLabs/quota-forecaster

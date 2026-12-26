@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Subscription Quota &amp; Burn-Rate Forecaster (sig-008)</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 20% 0%, #131c31 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      padding: 28px 20px 60px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 24px; }
+    .badge {
+      display: inline-block; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em;
+      color: var(--cyan); background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 4px 10px; border-radius: 999px; margin-bottom: 8px;
+    }
+    h1 { font-size: 1.85rem; font-weight: 800; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .grid { display: grid; grid-template-columns: 0.95fr 1.05fr; gap: 18px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .card h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 16px; }
+    .ctrl { margin-bottom: 16px; }
+    .ctrl-head { display: flex; justify-content: space-between; font-size: 0.84rem; margin-bottom: 6px; }
+    .ctrl-head strong { font-family: var(--mono); color: var(--cyan); }
+    input[type="range"], select { width: 100%; accent-color: var(--cyan); }
+    select {
+      background: rgba(2, 6, 23, 0.7); border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text); padding: 8px 10px; font-family: var(--mono); font-size: 0.84rem;
+    }
+    .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+    .kpi { background: rgba(2, 6, 23, 0.55); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .kpi .k { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .kpi .v { font-family: var(--mono); font-size: 1.5rem; font-weight: 800; margin-top: 4px; }
+    canvas { width: 100%; height: 220px; background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border); border-radius: 10px; }
+    .verdict {
+      margin-top: 14px; padding: 12px 14px; border-radius: 8px; font-size: 0.85rem;
+      border-left: 4px solid var(--emerald); background: rgba(52, 211, 153, 0.1);
+    }
+    .verdict.warn { border-left-color: var(--amber); background: rgba(251, 191, 36, 0.1); }
+    .verdict.danger { border-left-color: var(--rose); background: rgba(251, 113, 133, 0.1); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="badge">sig-008 &bull; Demand-to-Build Foundry (team-6)</div>
+      <h1>AI Subscription Weekly Quota &amp; Burn-Rate Forecaster</h1>
+      <p class="sub">Predict when your weekly coding-agent or LLM subscription quota will hit rate-limits before you get throttled mid-sprint.</p>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>1. Usage &amp; Plan Parameters</h2>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Plan Tier</span></div>
+          <select id="planSelect">
+            <option value="200">Pro ($20/mo — ~200 heavy turns/wk)</option>
+            <option value="1000" selected>Max 5x ($100/mo — ~1,000 heavy turns/wk)</option>
+            <option value="4000">Max 20x ($200/mo — ~4,000 heavy turns/wk)</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Daily Agent Sessions</span><strong id="sessVal">12</strong></div>
+          <input type="range" id="sessSlider" min="1" max="50" value="12" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Turns per Session</span><strong id="turnsVal">15</strong></div>
+          <input type="range" id="turnsSlider" min="2" max="60" value="15" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Quota Used So Far (%)</span><strong id="usedVal">25%</strong></div>
+          <input type="range" id="usedSlider" min="0" max="95" value="25" />
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. 7-Day Burn-Rate Forecast</h2>
+        <div class="kpis">
+          <div class="kpi"><div class="k">Weekly Burn</div><div class="v" id="burnVal" style="color:var(--cyan)">0%</div></div>
+          <div class="kpi"><div class="k">Days Until Throttled</div><div class="v" id="daysVal" style="color:var(--emerald)">7.0d</div></div>
+        </div>
+        <canvas id="burnChart"></canvas>
+        <div class="verdict" id="verdictBox">Pace is sustainable for the full 7-day window.</div>
+      </section>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const canvas = $('burnChart');
+      const ctx = canvas.getContext('2d');
+
+      function update() {
+        const cap = Number($('planSelect').value);
+        const sess = Number($('sessSlider').value);
+        const turns = Number($('turnsSlider').value);
+        const usedPct = Number($('usedSlider').value);
+
+        $('sessVal').textContent = sess;
+        $('turnsVal').textContent = turns;
+        $('usedVal').textContent = `${usedPct}%`;
+
+        const dailyTurns = sess * turns;
+        const dailyPct = (dailyTurns / cap) * 100;
+        const weeklyPct = Math.round(usedPct + dailyPct * 7);
+        const remainingPct = Math.max(0, 100 - usedPct);
+        const daysLeft = dailyPct > 0 ? remainingPct / dailyPct : 99;
+
+        $('burnVal').textContent = `${weeklyPct}%`;
+        $('daysVal').textContent = daysLeft >= 7 ? '7.0d+' : `${daysLeft.toFixed(1)}d`;
+        $('daysVal').style.color = daysLeft < 3 ? 'var(--rose)' : daysLeft < 7 ? 'var(--amber)' : 'var(--emerald)';
+
+        const v = $('verdictBox');
+        if (daysLeft < 3) {
+          v.className = 'verdict danger';
+          v.textContent = `CRITICAL: At ${dailyTurns} turns/day, you will exhaust your weekly quota in ${daysLeft.toFixed(1)} days. Offload subagents or upgrade tier.`;
+        } else if (daysLeft < 7) {
+          v.className = 'verdict warn';
+          v.textContent = `WARNING: Projected ${weeklyPct}% weekly burn — you will hit rate-limits on Day ${Math.ceil(daysLeft)}.`;
+        } else {
+          v.className = 'verdict';
+          v.textContent = `NOMINAL: ${weeklyPct}% projected 7-day burn — sustainable within your weekly reset window.`;
+        }
+
+        draw(usedPct, dailyPct);
+      }
+
+      function draw(usedPct, dailyPct) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(300, rect.width);
+        const h = 220;
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const pad = { l: 36, r: 16, t: 18, b: 26 };
+        const pw = w - pad.l - pad.r;
+        const ph = h - pad.t - pad.b;
+
+        // 100% cap line
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.5)';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, pad.t);
+        ctx.lineTo(pad.l + pw, pad.t);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Burn curve
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let d = 0; d <= 7; d++) {
+          const x = pad.l + (pw * d) / 7;
+          const pct = Math.min(130, usedPct + dailyPct * d);
+          const y = pad.t + ph - (Math.min(100, pct) / 100) * ph;
+          if (d === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ['planSelect', 'sessSlider', 'turnsSlider', 'usedSlider'].forEach((id) => {
+        $(id).addEventListener('input', update);
+      });
+      update();
+    })();
+  </script>
+</body>
+</html>
